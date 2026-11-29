@@ -34,6 +34,7 @@ class SP_Settings {
 				'r2_bucket'      => '',
 				'r2_access_key'  => '',
 				'r2_secret_key'  => '',
+				'r2_keep'        => 5,
 				'password'       => '',
 			)
 		);
@@ -71,8 +72,15 @@ class SP_Settings {
 			'r2_bucket'      => trim( (string) ( $input['r2_bucket'] ?? '' ) ),
 			'r2_access_key'  => trim( (string) ( $input['r2_access_key'] ?? '' ) ),
 			'r2_secret_key'  => $current['r2_secret_key'],
+			'r2_keep'        => 0,
 			'password'       => $current['password'],
 		);
+
+		// 空欄と 0 は「消さない」
+		$keep = trim( (string) ( $input['r2_keep'] ?? '' ) );
+		if ( preg_match( '/^\d{1,4}$/D', $keep ) ) {
+			$settings['r2_keep'] = (int) $keep;
+		}
 
 		if ( ! $settings['dest_download'] && ! $settings['dest_directory'] && ! $settings['dest_r2'] ) {
 			return new WP_Error( 'no_destination', '保存先を1つ以上選んでください。' );
@@ -126,6 +134,9 @@ class SP_Settings {
 			}
 			if ( '' === $settings['r2_secret_key'] ) {
 				return new WP_Error( 'r2_secret', 'R2 のシークレットアクセスキーを入力してください。' );
+			}
+			if ( '' !== $keep && ! preg_match( '/^\d{1,4}$/D', $keep ) ) {
+				return new WP_Error( 'r2_keep', 'バックアップの保持数は、9999 までの数字で入力してください。空欄なら削除しません。' );
 			}
 		}
 

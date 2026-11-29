@@ -224,7 +224,7 @@ class SP_Admin {
 	public function ajax_save_settings(): void {
 		$this->authorize();
 
-		$fields = [ 'dest_download', 'dest_directory', 'dest_r2', 'cp_backup', 'backup_name', 'directory', 'r2_account_id', 'r2_bucket', 'r2_access_key', 'r2_secret_key', 'password', 'password_confirm' ];
+		$fields = [ 'dest_download', 'dest_directory', 'dest_r2', 'cp_backup', 'backup_name', 'directory', 'r2_account_id', 'r2_bucket', 'r2_access_key', 'r2_secret_key', 'r2_keep', 'password', 'password_confirm' ];
 		$input  = [];
 		foreach ( $fields as $field ) {
 			$input[ $field ] = isset( $_POST[ $field ] ) ? wp_unslash( (string) $_POST[ $field ] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
@@ -447,7 +447,7 @@ class SP_Admin {
 		$log .= 'PHP バージョン: ' . PHP_VERSION . "\n\n";
 
 		$log .= "【保存先】\n";
-		$log .= '  - 完了時にダウンロード: ' . ( in_array( 'download', $destinations, true ) ? '有効' : '無効' ) . "\n";
+		$log .= '  - ダウンロード: ' . ( in_array( 'download', $destinations, true ) ? '有効' : '無効' ) . "\n";
 		$log .= '  - 特定のディレクトリ: ' . ( in_array( 'directory', $destinations, true ) ? '有効(' . $settings['directory'] . ')' : '無効' ) . "\n";
 		$log .= '  - Cloudflare R2: ' . ( in_array( 'r2', $destinations, true ) ? '有効(' . $settings['r2_bucket'] . ')' : '無効' ) . "\n\n";
 
@@ -468,6 +468,15 @@ class SP_Admin {
 			$log .= '含まれていないデータベースの機能: ' . count( $result['skipped_objects'] ) . "件\n";
 			foreach ( $result['skipped_objects'] as $name ) {
 				$log .= '  - ' . $name . "\n";
+			}
+			if ( in_array( 'r2', $destinations, true ) && (int) $settings['r2_keep'] > 0 ) {
+				$log .= 'R2 から削除した古いバックアップ(バックアップの保持数 ' . (int) $settings['r2_keep'] . '): ' . count( $result['r2_deleted'] ) . "件\n";
+				foreach ( $result['r2_deleted'] as $name ) {
+					$log .= '  - ' . $name . "\n";
+				}
+				if ( '' !== $result['r2_prune_error'] ) {
+					$log .= '古いバックアップの削除に失敗しました(次のバックアップでもう一度削除します): ' . $result['r2_prune_error'] . "\n";
+				}
 			}
 		}
 

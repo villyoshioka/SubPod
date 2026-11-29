@@ -94,3 +94,18 @@
 	color: #1d2327;
 	line-height: 1.5;
 }
+
+/* This tooltip is long and sits near the top of the page, so it opens downward to stay on screen (narrow screens use the framework's fixed tooltip) */
+@media screen and (min-width: 481px) {
+	.nau-form-group label:has(input[name="dest_download"]) .nau-tooltip-content {
+		top: calc(100% + 8px);
+		bottom: auto;
+	}
+
+	.nau-form-group label:has(input[name="dest_download"]) .nau-tooltip-content::after {
+		top: auto;
+		bottom: 100%;
+		border-top: none;
+		border-bottom: 6px solid var(--nau-color-text);
+	}
+}

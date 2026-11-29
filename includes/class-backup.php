@@ -198,7 +198,7 @@ class SP_Backup {
 	 * @param string[]      $destinations download / directory / r2
 	 * @param callable|null $progress     fn( string $message, int $percent ): void
 	 * @param callable|null $tick         長い処理の途中で定期的に呼ぶ
-	 * @return array{name: string, size: int, file_count: int, skipped_links: int, skipped_names: string[], skipped_objects: string[]}
+	 * @return array{name: string, size: int, file_count: int, skipped_links: int, skipped_names: string[], skipped_objects: string[], r2_deleted: string[], r2_prune_error: string}
 	 */
 	public function run( array $destinations, ?callable $progress = null, ?callable $tick = null ): array {
 		$settings = SP_Settings::get_settings();
@@ -231,7 +231,11 @@ class SP_Backup {
 		}
 
 		self::acquire_lock();
-		$job = SP_Settings::work_root() . '/backup';
+		$job    = SP_Settings::work_root() . '/backup';
+		$pruned = array(
+			'deleted' => array(),
+			'error'   => '',
+		);
 		try {
 			// 強制終了されても、暗号化前のファイルを残し続けない
 			self::schedule_cleanup();
@@ -258,6 +262,7 @@ class SP_Backup {
 				$tracker->begin( 'r2', 'R2 へ送信しています', $size );
 				$r2 = new SP_R2( $settings['r2_account_id'], $settings['r2_bucket'], $settings['r2_access_key'], $r2_secret );
 				$r2->upload( $encrypted, $name, $tick );
+				$pruned = self::prune_r2( $r2, $name, (int) $settings['r2_keep'] );
 			}
 
 			if ( in_array( 'download', $destinations, true ) ) {
@@ -286,6 +291,8 @@ class SP_Backup {
 				'skipped_links'   => $this->skipped_links,
 				'skipped_names'   => $this->skipped_names,
 				'skipped_objects' => $objects,
+				'r2_deleted'      => $pruned['deleted'],
+				'r2_prune_error'  => $pruned['error'],
 			);
 		} finally {
 			SP_Settings::remove_directory( $job );
@@ -647,12 +654,60 @@ class SP_Backup {
 	}
 
 	private static function file_name(): string {
+		return self::base_name() . '-' . wp_date( 'Ymd-His' ) . '.tar.gz';
+	}
+
+	/** ファイル名の先頭に付く名前(バックアップ名。空欄ならドメインから作る) */
+	private static function base_name(): string {
 		// 保存後に書き換えられた値でもパスに入らないよう、使う時にも確かめる
 		$name = (string) SP_Settings::get_settings()['backup_name'];
 		if ( ! preg_match( SP_Settings::BACKUP_NAME_PATTERN, $name ) ) {
 			$name = (string) preg_replace( '/[^a-z0-9.-]+/', '-', strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) );
 		}
-		return ( '' === $name ? 'site' : $name ) . '-' . wp_date( 'Ymd-His' ) . '.tar.gz';
+		return '' === $name ? 'site' : $name;
+	}
+
+	/**
+	 * R2 にある同じバックアップ名のものを、新しい順に $keep 個だけ残して消す
+	 *
+	 * 1 つのバケットを複数のサイトで使っていても、ほかのサイトの分は消さないよう、今の名前の形に完全に合うものだけを数える。
+	 * 新旧はファイル名の時刻ではなく R2 の更新日時で決める(ファイル名の時刻はタイムゾーンの設定で前後する)。
+	 * いま送ったものは消さない。消すのに失敗してもバックアップは置けているので、例外にせず結果で返す。
+	 *
+	 * @return array{deleted: string[], error: string}
+	 */
+	private static function prune_r2( SP_R2 $r2, string $current, int $keep ): array {
+		$result = array(
+			'deleted' => array(),
+			'error'   => '',
+		);
+		if ( $keep < 1 ) {
+			return $result;
+		}
+
+		$base    = self::base_name();
+		$pattern = '/^' . preg_quote( $base, '/' ) . '-\d{8}-\d{6}\.tar\.gz\.enc$/D';
+		try {
+			$objects = array();
+			foreach ( $r2->list_objects( $base . '-' ) as $key => $modified ) {
+				if ( $current !== (string) $key && preg_match( $pattern, (string) $key ) ) {
+					$objects[ (string) $key ] = $modified;
+				}
+			}
+
+			// 新しい順。同じ時刻なら名前の新しい順
+			$keys = array_keys( $objects );
+			usort( $keys, fn( $a, $b ) => array( $objects[ $b ], $b ) <=> array( $objects[ $a ], $a ) );
+
+			// いま送ったものも 1 つに数える
+			foreach ( array_slice( $keys, $keep - 1 ) as $key ) {
+				$r2->delete( $key );
+				$result['deleted'][] = $key;
+			}
+		} catch ( RuntimeException $e ) {
+			$result['error'] = $e->getMessage();
+		}
+		return $result;
 	}
 
 	private static function is_inside( string $path, string $parent ): bool {

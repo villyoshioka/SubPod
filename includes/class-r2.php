@@ -1,6 +1,6 @@
 <?php
 /**
- * Cloudflare R2 へのアップロード(S3 互換 API のマルチパートアップロード)
+ * Cloudflare R2 へのアップロード(S3 互換 API のマルチパートアップロード)と、古いバックアップの整理に使う一覧・削除
  *
  * @package SubPod
  */
@@ -105,6 +105,50 @@ class SP_R2 {
 		}
 	}
 
+	/**
+	 * 名前が $prefix で始まるオブジェクトを返す
+	 *
+	 * 一覧は何回かに分けて返ってくる。途中までの一覧で数えると古いものを見落とすので、最後まで取れなければ例外にする。
+	 *
+	 * @return array<string, int> キー => 最終更新日時(UNIX 時刻)
+	 */
+	public function list_objects( string $prefix ): array {
+		$objects = array();
+		$token   = '';
+		do {
+			$query = array(
+				'list-type' => '2',
+				'prefix'    => $prefix,
+			);
+			if ( '' !== $token ) {
+				$query['continuation-token'] = $token;
+			}
+			$body = $this->request( 'GET', '', $query )['body'];
+
+			preg_match_all( '#<Contents>(.*?)</Contents>#s', $body, $contents );
+			foreach ( $contents[1] as $content ) {
+				if ( ! preg_match( '#<Key>([^<]+)</Key>#', $content, $key ) || ! preg_match( '#<LastModified>([^<]+)</LastModified>#', $content, $modified ) ) {
+					throw new RuntimeException( 'R2 からの応答が正しくありません。' );
+				}
+				$objects[ html_entity_decode( $key[1], ENT_XML1 ) ] = (int) strtotime( $modified[1] );
+			}
+
+			$token = '';
+			if ( str_contains( $body, '<IsTruncated>true</IsTruncated>' ) ) {
+				if ( ! preg_match( '#<NextContinuationToken>([^<]+)</NextContinuationToken>#', $body, $next ) ) {
+					throw new RuntimeException( 'R2 からの応答が正しくありません。' );
+				}
+				$token = html_entity_decode( $next[1], ENT_XML1 );
+			}
+		} while ( '' !== $token );
+
+		return $objects;
+	}
+
+	public function delete( string $key ): void {
+		$this->request( 'DELETE', $key, array() );
+	}
+
 	private function is_uploaded( string $key, int $size ): bool {
 		try {
 			$response = $this->request( 'HEAD', $key, array() );
@@ -132,7 +176,8 @@ class SP_R2 {
 	 */
 	private function request( string $method, string $key, array $query, string $body = '' ): array {
 		$host = $this->account_id . '.r2.cloudflarestorage.com';
-		$path = '/' . rawurlencode( $this->bucket ) . '/' . implode( '/', array_map( 'rawurlencode', explode( '/', $key ) ) );
+		// キーが空ならバケット自体(一覧)への問い合わせ
+		$path = '/' . rawurlencode( $this->bucket ) . ( '' === $key ? '' : '/' . implode( '/', array_map( 'rawurlencode', explode( '/', $key ) ) ) );
 
 		ksort( $query );
 		$canonical_query = '';
@@ -181,7 +226,7 @@ class SP_R2 {
 		// S3 の完了の応答は、失敗でも 200 で本文にエラーを入れて返すことがある
 		if ( $status < 200 || $status >= 300 || str_contains( $text, '<Error>' ) ) {
 			$code = preg_match( '#<Code>([A-Za-z0-9]+)</Code>#', $text, $match ) ? $match[1] : (string) $status;
-			throw new RuntimeException( 'R2 へのアップロードに失敗しました: ' . $code );
+			throw new RuntimeException( 'R2 とのやりとりに失敗しました: ' . $code );
 		}
 
 		return array(

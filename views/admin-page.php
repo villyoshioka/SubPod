@@ -61,8 +61,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 				<div class="nau-form-group">
 					<label>
 						<input type="checkbox" name="dest_download" value="1" <?php checked( $settings['dest_download'] ); ?>>
-						完了時にダウンロード
-						<?php echo $this->render_tooltip( '保存先は複数選べます。Sub Pod の中に履歴は持たないので、古いバックアップの整理は保存先で行ってください。<br>どの保存先にも、下の暗号化パスワードで暗号化したファイルを置きます。<br>Carry Pod の自動実行ではダウンロードは使われません。保存先がこれだけのときは、バックアップなしで静的化します。' ); // phpcs:ignore WordPress.Security.EscapeOutput ?>
+						ダウンロード
+						<?php echo $this->render_tooltip( '保存先は複数選べます。Sub Pod の中に履歴は持たないので、古いバックアップの整理は保存先で行ってください。R2 は「バックアップの保持数」を入れると、古いものを削除します。<br>どの保存先にも、下の暗号化パスワードで暗号化したファイルを置きます。<br>Carry Pod の自動実行ではダウンロードは使われません。保存先がこれだけのときは、バックアップなしで静的化します。' ); // phpcs:ignore WordPress.Security.EscapeOutput ?>
 				</div>
 
 				<div class="nau-form-group">
@@ -98,7 +98,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 					<div class="nau-form-group">
 						<label for="sub-pod-r2-bucket">
 							バケット名 <span class="required">*</span>
-							<?php echo $this->render_tooltip( 'R2 に作ったバケットの名前です。公開アクセスは有効にしないでください。<br>古いバックアップは、バケットの Settings にある Object Lifecycle Rules で自動削除できます。' ); // phpcs:ignore WordPress.Security.EscapeOutput ?>
+							<?php echo $this->render_tooltip( 'R2 に作ったバケットの名前です。公開アクセスは有効にしないでください。<br>古いバックアップは、下の「バックアップの保持数」で削除できます。送信が途中で止まったときの破片は、バケットの Settings にある Object Lifecycle Rules で片付けられます。' ); // phpcs:ignore WordPress.Security.EscapeOutput ?>
 						</label>
 						<input type="text" id="sub-pod-r2-bucket" name="r2_bucket" class="regular-text" value="<?php echo esc_attr( $settings['r2_bucket'] ); ?>" spellcheck="false">
 					</div>
@@ -120,6 +120,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 						</label>
 						<input type="password" id="sub-pod-r2-secret" name="r2_secret_key" class="regular-text" autocomplete="new-password" placeholder="<?php echo '' !== $settings['r2_secret_key'] ? '設定済み(変更するときだけ入力)' : 'シークレットアクセスキーを入力してください'; ?>">
 						<span class="sub-pod-secret-status" <?php echo '' !== $settings['r2_secret_key'] ? '' : 'hidden'; ?>>✓ 設定済み</span>
+					</div>
+					<div class="nau-form-group">
+						<label for="sub-pod-r2-keep">
+							バックアップの保持数
+							<?php echo $this->render_tooltip( 'R2 へ送り終えたあと、同じバックアップ名のものを新しい順にこの数だけ残し、古いものを削除します。空欄なら削除しません。<br>バックアップ名を変えると、前の名前のバックアップは数えません(R2 に残ります)。' ); // phpcs:ignore WordPress.Security.EscapeOutput ?>
+						</label>
+						<input type="number" id="sub-pod-r2-keep" name="r2_keep" class="small-text" min="1" max="9999" step="1" value="<?php echo (int) $settings['r2_keep'] > 0 ? esc_attr( (string) (int) $settings['r2_keep'] ) : ''; ?>">
 					</div>
 				</div>
 
